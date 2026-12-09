@@ -281,6 +281,7 @@ jobs:
         repository: openlumi/releases
         path: ${{ env.HOST_WORK_DIR }}/releases
         ref: gh-pages
+        fetch-depth: 0
         token:  ${{ secrets.GH_TOKEN }}
 
     - name: Copy files into Git branch
@@ -288,7 +289,9 @@ jobs:
       run: |
         mkdir -p ${{env.HOST_WORK_DIR}}/releases/${{env.BUILD_TARGET}}
         cp -r ${{env.HOST_BIN_DIR}}/* ${{env.HOST_WORK_DIR}}/releases/${{env.BUILD_TARGET}}
-        scripts/make-index-html.sh ${{env.HOST_WORK_DIR}}/releases || true
+        export OPENLUMI_PUBLICATION_TIME="$(date +%s)"
+        echo "OPENLUMI_PUBLICATION_TIME=$OPENLUMI_PUBLICATION_TIME" >> "$GITHUB_ENV"
+        python3 scripts/make-release-index.py "${{ env.HOST_WORK_DIR }}/releases"
 
     - name: Commit files
       if: env.SKIP_TARGET == '0' && env.TEST != '1' && steps.organize.outputs.status == 'success' && !cancelled() && github.ref == 'refs/heads/master'
@@ -298,7 +301,7 @@ jobs:
         git add -A
         git config --local user.email "action@github.com"
         git config --local user.name "GitHub Action"
-        git commit -m "Updates files from build ${{env.BUILD_TARGET}}" -m "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" -a
+        GIT_COMMITTER_DATE="$OPENLUMI_PUBLICATION_TIME +0000" git commit -m "Updates files from build ${{env.BUILD_TARGET}}" -m "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" -a
         git push
 
 #    - name: Create Pull Request
