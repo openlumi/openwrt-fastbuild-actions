@@ -10,7 +10,10 @@ from urllib.parse import quote
 
 
 INDEX_FILES = {"index.md", "index.html"}
-FILE_ROW = re.compile(r"\|\s*🗄️ \[.*\]\((\./[^)]*)\)\s*\|[^|]*\|\s*([^|]*?)\s*\|")
+DATED_ROW = re.compile(
+    r"\|\s*(?:🗄️|🔗) \[.*\](\(\./[^)]*\)(?: -> [^|]*?)?)"
+    r"\s*\|[^|]*\|\s*([^|]*?)\s*\|"
+)
 INDEX_TIME = re.compile(r'<time data-epoch="(-?\d+)">[^<]*</time>')
 
 
@@ -55,11 +58,11 @@ def read_index_dates(index):
 
     dates = {}
     for row in rows:
-        match = FILE_ROW.fullmatch(row.strip())
+        match = DATED_ROW.fullmatch(row.strip())
         if match is None:
             continue
 
-        link, value = match.groups()
+        reference, value = match.groups()
         time_tag = INDEX_TIME.fullmatch(value)
         if time_tag is None:
             continue
@@ -69,7 +72,7 @@ def read_index_dates(index):
             datetime.fromtimestamp(epoch, timezone.utc)
         except (ValueError, OverflowError, OSError):
             continue
-        dates[link] = epoch
+        dates[reference] = epoch
     return dates
 
 
@@ -106,21 +109,29 @@ def write_index(repository, directory, dates, pending_paths):
     entries = sorted(directory.iterdir(), key=lambda entry: (not entry.is_dir(), entry.name))
     for entry in entries:
         name = entry.name
-        if name.startswith(".") or name in excluded_names or entry.is_symlink():
+        if name.startswith(".") or name in excluded_names:
             continue
 
         link = quote(name)
-        if entry.is_dir():
+        is_symlink = entry.is_symlink()
+        if not is_symlink and entry.is_dir():
             epoch = write_index(repository, entry, dates, pending_paths)
             rows.append(f"| 📁 [{name}]({link}) | | {format_date(epoch)} |")
-        elif entry.is_file():
+        elif is_symlink or entry.is_file():
             path = entry.relative_to(repository).as_posix()
-            link = f"./{link}"
+            if is_symlink:
+                slash = "/" if entry.is_dir() else ""
+                reference = f"(./{link}{slash}) -> {os.readlink(entry)}"
+                icon, size = "🔗", ""
+            else:
+                reference = f"(./{link})"
+                icon = "🗄️"
+                size = subprocess.check_output(["du", "-h", entry], text=True).split("\t", 1)[0]
+
             epoch = dates.get(path)
             if path not in pending_paths:
-                epoch = indexed_dates.get(link, epoch)
-            size = subprocess.check_output(["du", "-h", entry], text=True).split("\t", 1)[0]
-            rows.append(f"| 🗄️ [{name}]({link}) | {size} | {format_date(epoch)} |")
+                epoch = indexed_dates.get(reference, epoch)
+            rows.append(f"| {icon} [{name}]{reference} | {size} | {format_date(epoch)} |")
         else:
             continue
 
